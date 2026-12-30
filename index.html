@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Robo Run</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1b1f3b;font-family:"Trebuchet MS",sans-serif;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+button{position:fixed;bottom:18px;width:74px;height:74px;border-radius:50%;border:0;background:#fff9;font-size:30px;touch-action:none}
+#l{left:16px}#r{left:104px}#j{right:16px;background:#ffc53dcc}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="l" aria-label="Left">◀</button><button id="r" aria-label="Right">▶</button><button id="j" aria-label="Jump">▲</button>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');
+let W,H,S,level=1,lives=3,coins=0,p,plats,gems,foes,end,cam,state='start',keys={};
+function size(){c.width=innerWidth;c.height=innerHeight;S=Math.min(innerHeight/480,innerWidth/360);W=innerWidth/S;H=innerHeight/S}
+addEventListener('resize',size);size();
+function build(){
+  plats=[];gems=[];foes=[];
+  let px=0;
+  const n=5+level;
+  for(let i=0;i<=n;i++){
+    const w=i===0||i===n?340:260+(i*67%120);
+    plats.push({x:px,y:360,w,h:600});
+    if(i&&i<n){
+      const lx=px+60,ly=270-(i%2)*15;
+      plats.push({x:lx,y:ly,w:100,h:18});
+      for(let k=0;k<3;k++)gems.push({x:lx+20+k*30,y:ly-25});
+      foes.push({x:px+w-60,y:332,min:px+30,max:px+w-30,v:45+level*8});
+    }
+    px+=w+Math.min(140,70+level*8);
+  }
+  const last=plats[plats.length-1];
+  end=last.x+last.w-70;
+  respawn();
+}
+function respawn(){p={x:40,y:300,w:26,h:34,vx:0,vy:0,ground:false};cam=0}
+function hit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+function die(){lives--;if(lives<=0)state='over';else respawn()}
+function jump(){
+  if(state!=='play'){
+    if(state==='win')level++;
+    else{level=1;lives=3;coins=0}
+    build();state='play';return;
+  }
+  if(p.ground){p.vy=-620;p.ground=false}
+}
+function bind(id,k){
+  const b=document.getElementById(id);
+  b.onpointerdown=e=>{e.preventDefault();keys[k]=true;if(k==='j')jump()};
+  b.onpointerup=b.onpointercancel=b.onpointerleave=()=>keys[k]=false;
+  b.oncontextmenu=e=>e.preventDefault();
+}
+bind('l','l');bind('r','r');bind('j','j');
+addEventListener('keydown',e=>{
+  if(e.key==='ArrowLeft')keys.l=true;
+  if(e.key==='ArrowRight')keys.r=true;
+  if((e.key===' '||e.key==='ArrowUp')&&!e.repeat){e.preventDefault();jump()}
+});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft')keys.l=false;if(e.key==='ArrowRight')keys.r=false});
+function update(dt){
+  p.vx=((keys.r?1:0)-(keys.l?1:0))*220;
+  p.x=Math.max(0,p.x+p.vx*dt);
+  for(const q of plats)if(hit(p,q))p.x=p.vx>0?q.x-p.w:q.x+q.w;
+  p.vy+=1600*dt;p.y+=p.vy*dt;p.ground=false;
+  for(const q of plats)if(hit(p,q)){
+    if(p.vy>0){p.y=q.y-p.h;p.ground=true}else p.y=q.y+q.h;
+    p.vy=0;
+  }
+  gems=gems.filter(g=>{if(hit(p,{x:g.x-9,y:g.y-9,w:18,h:18})){coins++;return false}return true});
+  for(let i=foes.length-1;i>=0;i--){
+    const f=foes[i];f.x+=f.v*dt;
+    if(f.x<f.min){f.x=f.min;f.v=Math.abs(f.v)}
+    if(f.x>f.max){f.x=f.max;f.v=-Math.abs(f.v)}
+    if(hit(p,{x:f.x-14,y:f.y,w:28,h:28})){
+      if(p.vy>0&&p.y+p.h<f.y+20){foes.splice(i,1);p.vy=-420}
+      else{die();return}
+    }
+  }
+  if(p.y>620)die();
+  if(p.x>end)state='win';
+  cam=Math.max(0,p.x-W*.35);
+}
+function box(a,b,w,h,col){x.fillStyle=col;x.fillRect(a,b,w,h)}
+let face=1;
+function oval(a,b,rx,ry,col){x.fillStyle=col;x.beginPath();x.ellipse(a,b,rx,ry,0,0,7);x.fill()}
+function round(a,b,w,h,r,col){x.fillStyle=col;x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.fill()}
+function draw(){
+  const t=performance.now()/1000,dy=Math.max(0,H-480);
+  x.setTransform(S,0,0,S,0,0);
+  const sky=x.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,'#3a2d7c');sky.addColorStop(.55,'#c2629a');sky.addColorStop(1,'#ffc27a');
+  box(0,0,W,H,sky);
+  oval(W*.75,dy+130,42,42,'#ffe9a8');
+  const wrap=(v,m)=>((v%m)+m)%m;
+  for(let i=0;i<5;i++){
+    const a=wrap(i*230-cam*.1-t*8,W+200)-100,b=60+i*47%130;
+    oval(a,b,40,13,'#fff5');oval(a+18,b-9,24,15,'#fff5');
+  }
+  for(const [sp,col,y,r] of [[.2,'#6d4a8e',390,150],[.45,'#3f4f83',430,110]])
+    for(let i=-1;i<W/r+2;i++)oval(i*r-wrap(cam*sp,r),dy+y,r*.75,r*.7,col);
+  box(0,dy+400,W,H,'#3f4f83');
+  x.save();x.translate(-cam,dy);
+  for(const q of plats){
+    const soil=x.createLinearGradient(0,q.y,0,q.y+140);
+    soil.addColorStop(0,'#9a5b45');soil.addColorStop(1,'#3b2233');
+    round(q.x,q.y,q.w,q.h,8,soil);
+    if(q.h>20)for(let i=0;i<q.w/34;i++)oval(q.x+18+i*34,q.y+38+i*29%55,6,4,'#0003');
+    round(q.x-3,q.y,q.w+6,13,6,'#45c46f');
+    for(let a=q.x+5;a<q.x+q.w-5;a+=14)oval(a,q.y+12,7,5,'#45c46f');
+    box(q.x+2,q.y+2,q.w-4,3,'#a8f08c');
+  }
+  for(const g of gems){
+    const w=3+Math.abs(Math.cos(t*4+g.x))*7,y=g.y+Math.sin(t*3+g.x)*3;
+    oval(g.x,y,w+4,14,'#ffe06655');oval(g.x,y,w,10,'#ffd23f');oval(g.x-w*.3,y-3,w*.3,3,'#fff');
+  }
+  for(const f of foes){
+    const d=Math.sign(f.v),s=Math.sin(t*10+f.x*.1)*3;
+    oval(f.x-8+s,f.y+27,7,4,'#4a1530');oval(f.x+8-s,f.y+27,7,4,'#4a1530');
+    oval(f.x,f.y+14,16,13,'#e8435f');oval(f.x-5,f.y+8,5,3,'#ff9aa8');
+    for(const e of [-6,6]){oval(f.x+e+d*2,f.y+12,4,5,'#fff');oval(f.x+e+d*3,f.y+13,2,2.5,'#000')}
+  }
+  box(end,215,5,145,'#eee');oval(end+2,213,6,6,'#ffd23f');
+  x.fillStyle='#ff5d73';x.beginPath();x.moveTo(end+5,222);x.lineTo(end+52,235+Math.sin(t*5)*4);x.lineTo(end+5,250);x.fill();
+  if(p.vx)face=Math.sign(p.vx);
+  const s=p.ground&&p.vx?Math.sin(t*16)*4:0,m=p.x+13,y=p.y;
+  if(p.ground)oval(m,y+35,15,3,'#0005');
+  round(p.x+3+s,y+26,8,8,3,'#35508f');round(p.x+15-s,y+26,8,8,3,'#35508f');
+  round(p.x+2,y+15,22,15,6,'#3fb8e8');oval(m,y+22,4,4,'#ffd23f');
+  round(p.x-1,y-1,28,19,8,'#8ee6ff');
+  round(p.x+4+face*2,y+3,18,10,5,'#1b1f3b');
+  oval(m-4+face*3,y+8,2.2,3,'#7dffb0');oval(m+4+face*3,y+8,2.2,3,'#7dffb0');
+  box(m-1,y-8,2,8,'#ddd');oval(m,y-9,3.5,3.5,'#ff5d73');
+  x.restore();
+  round(8,8,260,30,15,'#0006');
+  x.fillStyle='#fff';x.font='bold 16px sans-serif';x.textAlign='left';
+  x.fillText('Level '+level+'   💎 '+coins+'   ❤️ '+lives,20,29);
+  if(state!=='play'){
+    box(0,0,W,H,'#0009');x.textAlign='center';
+    x.fillStyle='#ffd23f';x.font='bold 40px sans-serif';
+    x.fillText({start:'Robo Run',win:'Level complete!',over:'Game over'}[state],W/2,H/2-20);
+    x.fillStyle='#fff';x.font='18px sans-serif';
+    x.fillText('Press ▲ to '+(state==='win'?'continue':'start'),W/2,H/2+20);
+  }
+}
+let last=0;
+build();
+requestAnimationFrame(function loop(t){
+  const dt=Math.min((t-last)/1000,.03);last=t;
+  if(state==='play')update(dt);
+  draw();requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>
